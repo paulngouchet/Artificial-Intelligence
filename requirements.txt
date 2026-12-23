@@ -1,0 +1,4 @@
+# Python 3.12. The game needs nothing
+numpy==2.5.5
+scipy==1.18.1
+opencv-python==5.1.0.95

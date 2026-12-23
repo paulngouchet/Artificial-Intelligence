@@ -17,11 +17,12 @@ def move_format(last_move):			# changing the last move into a usable format
 	color = int(parse_last_move[0][1]) #get rid of "("
 	x = int(parse_last_move[1])
 	y = int(parse_last_move[2])
-	z = int(parse_last_move[3][0]) # get rid of ")"	
+	z = int(parse_last_move[3].rstrip(")")) # get rid of ")", z can have 2 digits on a big board
 	return (color, x, y, z)
 
 
-def game_over(board):
+# Renamed, the second game_over was replacing this one
+def board_full(board):
 	size = len(board)
 	for x in range(0, size):
 		size_row = len(board[x])
@@ -32,18 +33,15 @@ def game_over(board):
 
 
 def game_over(board, color, x, y, z ):		#check if the last player lost the game because he has formed a triangle of different colors
-	if board[x][y-1] != color and board[x-1][y] != color and board[x][y-1] != board[x-1][y]:
-		return True
-	elif board[x][y-1] != color and board[x+1][y-1] != color and  board[x][y-1] != board[x+1][y-1]: 
-		return True
-	elif board[x+1][y-1] != color and board[x+1][y] != color and board[x+1][y-1] != board[x+1][y]: 
-		return True
-	elif board[x+1][y] != color and board[x][y+1] != color and board[x+1][y] != board[x][y+1]:
-		return True
-	elif board[x][y+1] != color and board[x-1][y+1] != color and board[x][y+1] != board[x][y+1]: 
-		return True
-	else:
-		return False
+	# The 6 neighbours in order around the circle, each one with the next one makes a triangle
+	around = [board[x][y-1], board[x+1][y-1], board[x+1][y], board[x][y+1], board[x-1][y+1], board[x-1][y]]
+	for i in range(6):
+		first = around[i]
+		second = around[(i+1) % 6]
+		# An empty circle (0) is not a color, the triangle needs 3 filled circles
+		if first != 0 and second != 0 and first != color and second != color and first != second:
+			return True
+	return False
 
 def available_possible_position_simple(board, color, x , y, z):   #generate a list of random position without the color associated to it.
 	possible_moves = []
@@ -59,26 +57,21 @@ def available_possible_position_simple(board, color, x , y, z):   #generate a li
 	
 	return possible_moves
 
-def available_possible_position(board, last_move):   #generate a list of random position without the color associated to it.
-	color, x, y, z = move_format(last_move)
-	possible_moves = []
-	move_list = [[x,y-1],[x,y+1],[x-1,y],[x+1,y],[x+1,y-1],[x-1,y+1]]
-	# check all adjacent possibilities
-	for i in range(len(move_list)):
-		move_set = move_list[i]
-		x_move = move_set[0]
-		y_move = move_set[1]
-		z_move = len(board[x_move]) - y_move - 1
-		if is_valid(board, x_move, y_move, z_move):
-			possible_moves.append((x_move, y_move, z_move))
-	
-	return possible_moves
+# When every circle around the last move is filled the player can play anywhere
+def all_open_positions(board):
+	open_positions = []
+	for x in range(1, len(board)-1):
+		for y in range(1, len(board[x])-1):
+			if board[x][y] == 0:
+				open_positions.append((x, y, len(board[x]) - y - 1))
+	return open_positions
 
 def best_move(board, last_move):
 	bestval = -1000
 	best_complete_move = [0,0,0,0]  # move with color
-	possible_moves = available_possible_position(board, last_move)
-	out(possible_moves)         # check out of bound
+	possible_moves = available_possible_position_simple(board, *move_format(last_move))
+	if not possible_moves:
+		possible_moves = all_open_positions(board)
 	
 	for move in possible_moves:  	# going through all the possible moves
 		for color in colors:
@@ -93,13 +86,23 @@ def best_move(board, last_move):
 
 
 def minimax( board, color, x, y , z, depth , who_is_playing, alpha, beta ):
-	if depth == 3 or game_over(board, color, x, y, z) == True:
+	# The player who closes a triangle with 3 colors loses. It was scored like a normal move
+	# who_is_playing is the next player, False means that we just played
+	# With depth, losing later is better than losing now, the opponent can still make a mistake
+	if game_over(board, color, x, y, z) == True:
+		if who_is_playing == False:
+			return -100 + depth
+		return 100 - depth
+	if depth == 3 or board_full(board):
 		return static_value_state(board, color, x, y, z)
+
+	# The next move is played around this move, not around the last move of the real game
+	possible_moves = available_possible_position_simple(board, color, x, y, z)
+	if not possible_moves:
+		possible_moves = all_open_positions(board)
 
 	if who_is_playing == True:
 		best = -1000
-		possible_moves = available_possible_position(board, last_move)
-
 		for move in possible_moves:  	# going through all the possible moves
 			for color in colors:
 				x , y , z = move
@@ -115,14 +118,14 @@ def minimax( board, color, x, y , z, depth , who_is_playing, alpha, beta ):
 		return best 
 	elif who_is_playing == False :
 		best = 1000
-		possible_moves = available_possible_position(board, last_move)
 		for move in possible_moves:  	# going through all the possible moves
 			for color in colors:
 				x , y , z = move
 				place_move(board, color, x, y, z)
-				actual_score_m = minimax(board, color, x , y , z,  depth+1, False, alpha, beta)
+				# After the opponent it is our turn again
+				actual_score_m = minimax(board, color, x , y , z,  depth+1, True, alpha, beta)
 				best = min(best, actual_score_m)
-				alpha = min(beta, best)
+				beta = min(beta, best)
 				delete_move(board, color, x, y, z)
 				if beta <= alpha:
 					break
@@ -150,6 +153,9 @@ def generate_random_move(board, last_move):
 	y_possibility = randint(1, width-2)		 # generate random y_possibility at height = x
 	color = randint(1,3)					 # generate random color to place down
 	z_possibility = width - y_possibility - 1 # z value should just be width - y_possibility
+	# The border is already colored, a random move next to it could lose the game at once
+	if game_over(board, color, x_possibility, y_possibility, z_possibility):
+		return generate_random_move(board, last_move)
 	return (color, x_possibility, y_possibility, z_possibility)
 
 def is_valid(board, x, y, z):
@@ -174,14 +180,22 @@ def place_move(board,c,x,y,z):
 def delete_move(board, c, x, y, z):
 	board[x][y] = 0
 
-msg = "Given board " + sys.argv[1] + "\n" #Get input
-board = msg.split("L")[0] #Get the board as a raw string
-board = [[int(x) for x in list(line[:-1])] for line in board.split("[")[1:]] #Convert to a list of lists of ints
-board = list(reversed(board)) #reverse the board
-last_move = msg[12:].split("L")[1][8:-1] #Parse out last move
-#perform intelligent search to determine the next move
-chosen_move = choose_move(board, last_move)
-#print to stdout for AtroposGame
-sys.stdout.write(chosen_move);
-# As you can see Zook's algorithm is not very intelligent. He 
-# will be disqualified.
+# Board and last move from the text sent by AtroposGame
+def read_board(text):
+	board, last_move = text.split("LastPlay:")
+	board = [[int(x) for x in line[:-1]] for line in board.split("[")[1:]] #Convert to a list of lists of ints
+	board = list(reversed(board)) #reverse the board
+	# The bottom border has one circle less than row 1 and starts at y = 1
+	# Adding a filled circle at y = 0 so board[x-1][y+1] is the right neighbour and stays inside the list
+	if len(board[0]) < len(board[1]):
+		board[0].insert(0, red)
+	return board, last_move.strip()
+
+if __name__ == '__main__':
+	if len(sys.argv) != 2 or "LastPlay:" not in sys.argv[1]:
+		sys.exit('Usage: python3 Game_AI.py "[13][303][1002][30003][100002][3000003][121212]LastPlay:null"')
+	board, last_move = read_board(sys.argv[1])
+	#perform intelligent search to determine the next move
+	chosen_move = choose_move(board, last_move)
+	#print to stdout for AtroposGame
+	sys.stdout.write(chosen_move);

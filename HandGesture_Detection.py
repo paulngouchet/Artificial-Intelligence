@@ -8,21 +8,13 @@ def is_contour_bad(c):
 	# the contour is 'bad' if it is not a rectangle
 	return not len(approx) == 4
 
-# Initlaize background subtractor
-foreground_background = cv2.BackgroundSubtractorMOG()
-
-def get_contour_areas(contours):
-    # returns the areas of all contours as list
-    all_areas = []
-    for cnt in contours:
-        area = cv2.contourArea(cnt)
-        all_areas.append(area)
-    return all_areas
-
 cap = cv2.VideoCapture(0)
 lower_purple = np.array([0,48,80])
 upper_purple = np.array([20,255,255])
 image = cv2.imread('paper_1.png')
+# imread returns None instead of failing when the picture is missing
+if image is None:
+    raise SystemExit('paper_1.png not found, run this script from the folder with the picture')
 template = cv2.resize(image, (640, 480), interpolation = cv2.INTER_AREA)
 image = template
 template  = cv2.cvtColor(template, cv2.COLOR_BGR2GRAY)
@@ -31,12 +23,16 @@ ret, thresh1 = cv2.threshold(template, 127, 255, 1)
 # Extract Contours
 contours, hierarchy = cv2.findContours(thresh1.copy(), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
 sorted_contours = sorted(contours, key=cv2.contourArea, reverse=True)
+if not sorted_contours:
+    raise SystemExit('No shape found in paper_1.png, the hand must be darker than the background')
 template_contour = sorted_contours[0]      #to select the second largest image after the background
-hull = cv2.convexHull(template_contour)
-template_size = len(hull)
 
 while True:
 	ret, frame = cap.read()
+	# No frame when the webcam is busy, unplugged or not allowed
+	if not ret:
+		print('No frame from the webcam')
+		break
 	frame = cv2.bilateralFilter(frame, 9, 75, 75)
 	 # Convert imagclee from RBG/BGR to HSV so we easily filter
 	hsv_img = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
@@ -46,13 +42,10 @@ while True:
 	frame = cv2.bitwise_and(frame, frame, mask=mask)
 	frame = cv2.resize(frame, (640, 480), interpolation = cv2.INTER_AREA)
 	gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-	#gray = foreground_background.apply(gray)
 	#gray = cv2.Canny(gray, 30, 200)
 	ret, thresh = cv2.threshold(gray, 127, 255, 0)
 	contours, hierarchy = cv2.findContours(thresh.copy(), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
 	shape_paper = "paper hand"
-	shape_scissor = "scissor"
-	shape_stone = "stone"
 	cx = 0
 	cy = 0
 	for cnt in contours:
@@ -61,7 +54,9 @@ while True:
 			match = cv2.matchShapes(template_contour, cnt, 3, 0.0)    
 			if (match < 0.15 ):
 				cv2.drawContours(frame, [hull1], 0, (0, 255, 0), 3)
-					M = cv2.moments(cnt)
+				M = cv2.moments(cnt)
+				# m00 is the area, it is 0 when the contour is a line
+				if M["m00"] != 0:
 					cx = int(M["m10"] / M["m00"])
 					cy = int(M["m01"] / M["m00"])
 					cv2.putText(frame, shape_paper, (cx-50, cy), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 0), 1)
